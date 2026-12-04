@@ -2,7 +2,10 @@
 
 把 EPUB 閱讀器的截圖、或整頁網頁截圖，合併成一份 PDF 的 Android 小工具。純 Android 框架撰寫、無第三方函式庫，APK 約 50 KB。
 
-下載：[release/EPUB-Tool_Android_v2.3.apk](release/EPUB-Tool_Android_v2.3.apk)（點進去後按右上角「Download raw file」）。舊版 v1.0 保留在 [release/EPUB-Tool_Android_v1.0.apk](release/EPUB-Tool_Android_v1.0.apk)（與 v2.x 簽章不同，兩者無法互相覆蓋安裝）。
+下載：[release/EPUB-Tool_Android_v2.4.apk](release/EPUB-Tool_Android_v2.4.apk)（點進去後按右上角「Download raw file」）。舊版 v1.0 保留在 [release/EPUB-Tool_Android_v1.0.apk](release/EPUB-Tool_Android_v1.0.apk)（與 v2.x 簽章不同，兩者無法互相覆蓋安裝）。
+
+## v2.4 更新
+- **預設不抓手機系統截圖**：epub 分頁預設只偵測本工具自動翻拍的批次，不納入檔名 Screenshot 開頭的手機截圖；需要時勾選「也偵測手機系統截圖（檔名 Screenshot 開頭）」即可。
 
 ## v2.3 更新
 - **封面也可裁切**：框選範圍預設也套用到封面（可取消勾選「封面也套用同樣的裁切」）。

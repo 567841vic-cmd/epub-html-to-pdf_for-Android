@@ -82,7 +82,7 @@ final class MergePanel {
     private LinearLayout batchList;
     private TextView batchStatus, selectionSummary, coverName, cropSummary, statusText;
     private EditText gapInput;
-    private CheckBox allAlbums, reverseOrder, useCover, coverNoDup, fitToImage;
+    private CheckBox allAlbums, systemShots, reverseOrder, useCover, coverNoDup, fitToImage;
     private ImageView coverThumb;
     private CropView cropView;
     private CheckBox cropCover;
@@ -136,7 +136,7 @@ final class MergePanel {
         LinearLayout c1 = Ui.card(act, Color.WHITE);
         c1.addView(Ui.stepTitle(act, String.valueOf(n++), screenshotMode ? "選擇截圖批次" : "選擇網頁截圖批次"));
         c1.addView(Ui.text(act, screenshotMode
-                ? "自動偵測相簿「截圖」資料夾（依拍攝時間間隔分批）與上方自動翻拍的批次。勾選要合併的批次，用 ▲▼ 調整順序（由上到下即 PDF 頁序）。"
+                ? "自動偵測上方自動翻拍產生的批次；勾選下方選項也可納入手機系統截圖（依拍攝時間間隔分批）。勾選要合併的批次，用 ▲▼ 調整順序（由上到下即 PDF 頁序）。"
                 : "網頁長截圖每次輸出為一個批次（存於 Pictures/" + MediaRepo.APP_FOLDER + "）。勾選要合併的批次並用 ▲▼ 調整順序。",
                 13, Ui.MUTED, false));
         LinearLayout r = Ui.row(act);
@@ -167,6 +167,15 @@ final class MergePanel {
             g.addView(gapInput, new LinearLayout.LayoutParams(dp(64), -2));
             g.addView(Ui.text(act, "分鐘就分成新批次", 14, Ui.INK, false));
             c1.addView(g);
+            systemShots = new CheckBox(act);
+            systemShots.setText("也偵測手機系統截圖（檔名 Screenshot 開頭）");
+            systemShots.setChecked(prefs.getBoolean("systemShots", false));
+            systemShots.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+                    rescan(null);
+                }
+            });
+            c1.addView(systemShots);
             allAlbums = new CheckBox(act);
             allAlbums.setText("也顯示其他相簿的圖片（不只截圖）");
             allAlbums.setChecked(prefs.getBoolean("allAlbums", false));
@@ -388,12 +397,13 @@ final class MergePanel {
         }
         final int fGap = gap;
         final boolean all = allAlbums != null && allAlbums.isChecked();
-        prefs.edit().putInt("gap", gap).putBoolean("allAlbums", all).apply();
+        final boolean sys = systemShots != null && systemShots.isChecked();
+        prefs.edit().putInt("gap", gap).putBoolean("allAlbums", all).putBoolean("systemShots", sys).apply();
         new Thread(new Runnable() {
             @Override public void run() {
                 List<Batch> found;
                 try {
-                    found = MediaRepo.scan(act, fGap, all);
+                    found = MediaRepo.scan(act, fGap, all, sys);
                 } catch (final Exception e) {
                     act.runOnUiThread(new Runnable() {
                         @Override public void run() {
@@ -465,7 +475,7 @@ final class MergePanel {
         int auto = 0;
         for (Batch b : batches) if (b.kind != Batch.KIND_MANUAL) auto++;
         batchStatus.setText(auto == 0
-                ? (screenshotMode ? "相簿中沒有找到截圖。可先用上方「自動翻拍」、改用「手動選取圖片」，或勾選「也顯示其他相簿的圖片」。" : "尚未有網頁長截圖批次，請先在「① 瀏覽與截圖」完成截圖。")
+                ? (screenshotMode ? "尚未找到批次。可先用上方「自動翻拍」、改用「手動選取圖片」，或勾選「也偵測手機系統截圖」。" : "尚未有網頁長截圖批次，請先在「① 瀏覽與截圖」完成截圖。")
                 : "偵測到 " + auto + " 個批次（最新的在最上面）。");
         renderBatches();
     }

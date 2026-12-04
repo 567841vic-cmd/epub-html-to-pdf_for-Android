@@ -85,7 +85,7 @@ final class MediaRepo {
      * @param gapMinutes 同一相簿中，相鄰兩張相隔超過幾分鐘就視為新批次
      * @param includeAllAlbums false 時只看「截圖」相簿與本工具的網頁截圖
      */
-    static List<Batch> scan(Context ctx, int gapMinutes, boolean includeAllAlbums) {
+    static List<Batch> scan(Context ctx, int gapMinutes, boolean includeAllAlbums, boolean includeSystemShots) {
         ContentResolver cr = ctx.getContentResolver();
         Uri collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
         boolean q = Build.VERSION.SDK_INT >= 29;
@@ -123,7 +123,9 @@ final class MediaRepo {
                             web.put(bucket, l);
                         }
                         l.add(item);
-                    } else if (includeAllAlbums || isScreenshotFolder(bucket, path)) {
+                    } else if (!includeSystemShots && (name != null && name.toLowerCase(Locale.ROOT).startsWith("screenshot"))) {
+                        // 預設不抓手機系統截圖（檔名 Screenshot 開頭），需手動勾選才納入
+                    } else if (includeAllAlbums || (includeSystemShots && isScreenshotFolder(bucket, path))) {
                         screenshots.add(item);
                     }
                 }

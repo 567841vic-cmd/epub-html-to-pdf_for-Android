@@ -88,7 +88,10 @@ final class MergePanel {
     private Button createButton, cancelButton, shareButton, deleteButton;
     private ProgressBar progress;
 
-    MergePanel(Activity act, Host host, int reqBase, boolean screenshotMode) {
+    private final int firstStep;
+
+    MergePanel(Activity act, Host host, int reqBase, boolean screenshotMode, int firstStep) {
+        this.firstStep = firstStep;
         this.act = act;
         this.host = host;
         this.reqPick = reqBase + 1;
@@ -122,13 +125,13 @@ final class MergePanel {
     private void build() {
         root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
-        int n = 1;
+        int n = firstStep;
 
         // ---- 1 批次
         LinearLayout c1 = Ui.card(act, Color.WHITE);
         c1.addView(Ui.stepTitle(act, String.valueOf(n++), screenshotMode ? "選擇截圖批次" : "選擇網頁截圖批次"));
         c1.addView(Ui.text(act, screenshotMode
-                ? "自動偵測相簿「截圖」資料夾，依拍攝時間間隔分成不同批次。勾選要合併的批次，用 ▲▼ 調整順序（由上到下即 PDF 頁序）。"
+                ? "自動偵測相簿「截圖」資料夾（依拍攝時間間隔分批）與上方自動翻拍的批次。勾選要合併的批次，用 ▲▼ 調整順序（由上到下即 PDF 頁序）。"
                 : "網頁長截圖每次輸出為一個批次（存於 Pictures/" + MediaRepo.APP_FOLDER + "）。勾選要合併的批次並用 ▲▼ 調整順序。",
                 13, Ui.MUTED, false));
         LinearLayout r = Ui.row(act);
@@ -323,10 +326,10 @@ final class MergePanel {
 
     // ================================================================ 批次
 
-    /** 重新讀取相簿；selectWebFolder 不為 null 時，只勾選該網頁截圖資料夾並放到最上面。 */
-    void rescan(final String selectWebFolder) {
+    /** 重新讀取相簿；selectFolder 不為 null 時，只勾選本工具輸出的該資料夾批次並放到最上面。 */
+    void rescan(final String selectFolder) {
         if (scanning) return;
-        selectAfterScan = selectWebFolder;
+        selectAfterScan = selectFolder;
         host.ensureReadMedia(new Runnable() {
             @Override public void run() {
                 doScan();
@@ -365,11 +368,12 @@ final class MergePanel {
                     });
                     return;
                 }
-                if (!screenshotMode) {
-                    List<Batch> webOnly = new ArrayList<>();
-                    for (Batch b : found) if (b.kind == Batch.KIND_WEB) webOnly.add(b);
-                    found = webOnly;
+                // EPUB 分頁：截圖＋自動翻拍；web 分頁：只看網頁長截圖
+                List<Batch> filtered = new ArrayList<>();
+                for (Batch b : found) {
+                    if ((b.kind == Batch.KIND_WEB) != screenshotMode) filtered.add(b);
                 }
+                found = filtered;
                 final List<Batch> f = found;
                 act.runOnUiThread(new Runnable() {
                     @Override public void run() {
@@ -412,7 +416,7 @@ final class MergePanel {
             Batch target = null;
             for (Batch b : merged) {
                 b.selected = false;
-                if (b.kind == Batch.KIND_WEB && b.key.equals("web:" + selectAfterScan)) target = b;
+                if (b.key.equals(MediaRepo.folderKey(selectAfterScan))) target = b;
             }
             if (target != null) {
                 target.selected = true;
@@ -426,7 +430,7 @@ final class MergePanel {
         int auto = 0;
         for (Batch b : batches) if (b.kind != Batch.KIND_MANUAL) auto++;
         batchStatus.setText(auto == 0
-                ? (screenshotMode ? "相簿中沒有找到截圖。可改用「手動選取圖片」，或勾選「也顯示其他相簿的圖片」。" : "尚未有網頁長截圖批次，請先在「① 瀏覽與截圖」完成截圖。")
+                ? (screenshotMode ? "相簿中沒有找到截圖。可先用上方「自動翻拍」、改用「手動選取圖片」，或勾選「也顯示其他相簿的圖片」。" : "尚未有網頁長截圖批次，請先在「① 瀏覽與截圖」完成截圖。")
                 : "偵測到 " + auto + " 個批次（最新的在最上面）。");
         renderBatches();
     }

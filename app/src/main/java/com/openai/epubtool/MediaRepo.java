@@ -44,6 +44,7 @@ final class MediaRepo {
     /** 網頁長截圖儲存在 Pictures/ 下的資料夾名稱。 */
     static final String APP_FOLDER = "EPUB整合工具";
     static final String WEB_PREFIX = "網頁_";
+    static final String FLIP_PREFIX = "翻拍_";
 
     private static final int MAX_SCAN = 6000;
     private static final ExecutorService THUMB_POOL = Executors.newFixedThreadPool(2);
@@ -66,8 +67,16 @@ final class MediaRepo {
     }
 
     static boolean isWebFolder(String bucket, String path) {
-        return (bucket != null && bucket.startsWith(WEB_PREFIX))
-                || (path != null && path.contains(APP_FOLDER + "/" + WEB_PREFIX));
+        return isAppFolder(WEB_PREFIX, bucket, path);
+    }
+
+    static boolean isFlipFolder(String bucket, String path) {
+        return isAppFolder(FLIP_PREFIX, bucket, path);
+    }
+
+    private static boolean isAppFolder(String prefix, String bucket, String path) {
+        return (bucket != null && bucket.startsWith(prefix))
+                || (path != null && path.contains(APP_FOLDER + "/" + prefix));
     }
 
     /**
@@ -107,7 +116,7 @@ final class MediaRepo {
                     long t = taken > 0 ? taken : added;
                     Uri uri = ContentUris.withAppendedId(collection, id);
                     ImageItem item = new ImageItem(uri, name, t, bucket == null ? "" : bucket, true);
-                    if (isWebFolder(bucket, path)) {
+                    if (isWebFolder(bucket, path) || isFlipFolder(bucket, path)) {
                         List<ImageItem> l = web.get(bucket);
                         if (l == null) {
                             l = new ArrayList<>();
@@ -134,9 +143,10 @@ final class MediaRepo {
                     return nat.compare(a.name, b.name);
                 }
             });
-            Batch b = new Batch("web:" + e.getKey(), Batch.KIND_WEB, "");
+            boolean flip = e.getKey() != null && e.getKey().startsWith(FLIP_PREFIX);
+            Batch b = new Batch(folderKey(e.getKey()), flip ? Batch.KIND_FLIP : Batch.KIND_WEB, "");
             b.items.addAll(l);
-            b.title = "網頁長截圖 " + fmt(minTime(l)) + "（" + l.size() + " 段）";
+            b.title = (flip ? "EPUB 自動翻拍 " : "網頁長截圖 ") + fmt(minTime(l)) + "（" + l.size() + (flip ? " 頁）" : " 段）");
             out.add(b);
         }
 
@@ -186,6 +196,11 @@ final class MediaRepo {
             }
         });
         return out;
+    }
+
+    /** 本工具輸出資料夾（網頁截圖／自動翻拍）的批次 key。 */
+    static String folderKey(String folder) {
+        return "dir:" + folder;
     }
 
     private static long minTime(List<ImageItem> l) {
@@ -294,13 +309,21 @@ final class MediaRepo {
         return WEB_PREFIX + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
     }
 
-    /** 將一張網頁分段截圖以 PNG 存入 Pictures/EPUB整合工具/{folder}/。 */
+    static String newFlipFolderName() {
+        return FLIP_PREFIX + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+    }
+
+    /** 將圖片存入 Pictures/EPUB整合工具/{folder}/（副檔名 .jpg 存 JPEG，其餘存 PNG）。 */
     static Uri saveWebImage(Context ctx, Bitmap bmp, String folder, String fileName) throws IOException {
         ContentResolver cr = ctx.getContentResolver();
+        boolean jpg = fileName.toLowerCase(Locale.ROOT).endsWith(".jpg");
+        Bitmap.CompressFormat fmt = jpg ? Bitmap.CompressFormat.JPEG : Bitmap.CompressFormat.PNG;
+        int quality = jpg ? 95 : 100;
+        String mime = jpg ? "image/jpeg" : "image/png";
         if (Build.VERSION.SDK_INT >= 29) {
             ContentValues v = new ContentValues();
             v.put(MediaStore.Images.Media.DISPLAY_NAME, fileName);
-            v.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+            v.put(MediaStore.Images.Media.MIME_TYPE, mime);
             v.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/" + APP_FOLDER + "/" + folder);
             v.put(MediaStore.Images.Media.IS_PENDING, 1);
             Uri uri = cr.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), v);
@@ -308,7 +331,7 @@ final class MediaRepo {
             OutputStream os = cr.openOutputStream(uri, "w");
             if (os == null) throw new IOException("無法寫入圖片");
             try {
-                bmp.compress(Bitmap.CompressFormat.PNG, 100, os);
+                bmp.compress(fmt, quality, os);
             } finally {
                 os.close();
             }
@@ -322,14 +345,14 @@ final class MediaRepo {
             File f = new File(dir, fileName);
             FileOutputStream os = new FileOutputStream(f);
             try {
-                bmp.compress(Bitmap.CompressFormat.PNG, 100, os);
+                bmp.compress(fmt, quality, os);
             } finally {
                 os.close();
             }
             ContentValues v = new ContentValues();
             v.put(MediaStore.Images.Media.DATA, f.getAbsolutePath());
             v.put(MediaStore.Images.Media.DISPLAY_NAME, fileName);
-            v.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+            v.put(MediaStore.Images.Media.MIME_TYPE, mime);
             v.put(MediaStore.Images.Media.DATE_ADDED, System.currentTimeMillis() / 1000L);
             v.put(MediaStore.Images.Media.DATE_TAKEN, System.currentTimeMillis());
             Uri uri = cr.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);

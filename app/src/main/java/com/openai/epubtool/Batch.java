@@ -8,6 +8,7 @@ final class Batch {
     static final int KIND_SCREENSHOT = 0;
     static final int KIND_WEB = 1;
     static final int KIND_MANUAL = 2;
+    static final int KIND_FLIP = 3;
 
     final String key;
     final int kind;

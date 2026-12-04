@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">EPUB 整合工具</string>
+    <string name="flip_service_desc">在電子書閱讀器上自動「截圖 → 左右翻頁」，把每一頁存成圖片，再由 EPUB 整合工具合併成 PDF。只截取螢幕畫面並送出翻頁手勢，不讀取文字內容、不上傳任何資料。</string>
 </resources>

@@ -62,11 +62,14 @@ final class WebCapturePanel {
     private ProgressBar loadBar, captureBar, exportBar;
     private TextView captureStatus, segSummary, exportStatus;
     private CheckBox hideFixed;
-    private Button trialButton, stopButton, exportButton;
+    private Button trialButton, stopButton, finishButton, exportButton;
     private SegmentEditorView editor;
 
     private boolean busy;
     private boolean stopRequested;
+    /** 使用者按「截圖完成」：以目前捲到的位置為網頁底部，進入下一步。 */
+    private boolean finishRequested;
+    private int captureLimit;
     private int pageWidth;
     private Bitmap overview;
 
@@ -74,7 +77,7 @@ final class WebCapturePanel {
         this.act = act;
         this.host = host;
         this.prefs = act.getSharedPreferences("epubtool", Context.MODE_PRIVATE);
-        this.merge = new MergePanel(act, host, reqBase, false);
+        this.merge = new MergePanel(act, host, reqBase, false, 1);
         build();
     }
 
@@ -233,7 +236,7 @@ final class WebCapturePanel {
         hideFixed.setText("隱藏固定在畫面上的標題列／浮動按鈕（避免重複出現）");
         hideFixed.setChecked(prefs.getBoolean("hideFixed", true));
         ctl.addView(hideFixed);
-        captureStatus = Ui.text(act, "載入網頁後，按「自動分段截圖（試作）」：會自動向下捲動到底，再依分段高度切成多張，接著到「② 調整分段」確認。", 12, Ui.MUTED, false);
+        captureStatus = Ui.text(act, "載入網頁後，按「自動分段截圖（試作）」：會自動向下捲動到底，再依分段高度切成多張，接著到「② 調整分段」確認。若網頁一直載入廣告捲不完，看到想要的內容都出現後，隨時按「截圖完成」進入下一步。", 12, Ui.MUTED, false);
         ctl.addView(captureStatus);
         captureBar = new ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal);
         captureBar.setMax(100);
@@ -257,6 +260,15 @@ final class WebCapturePanel {
         sp.setMargins(dp(8), 0, 0, 0);
         btns.addView(stopButton, sp);
         ctl.addView(btns);
+        finishButton = Ui.button(act, "截圖完成，以目前位置為底 → 下一步", Ui.BLUE);
+        finishButton.setEnabled(false);
+        finishButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                finishRequested = true;
+                captureStatus.setText("收到，正在以目前位置作為網頁底部…");
+            }
+        });
+        ctl.addView(finishButton, Ui.margins(act, -1, dp(46), 0, 6, 0, 0));
         l.addView(ctl, new LinearLayout.LayoutParams(-1, -2));
         return l;
     }
@@ -467,6 +479,7 @@ final class WebCapturePanel {
         busy = b;
         trialButton.setEnabled(!b);
         stopButton.setEnabled(b);
+        if (finishButton != null) finishButton.setEnabled(false);
         exportButton.setEnabled(!b);
     }
 
@@ -478,7 +491,10 @@ final class WebCapturePanel {
         }
         prefs.edit().putBoolean("hideFixed", hideFixed.isChecked()).apply();
         stopRequested = false;
+        finishRequested = false;
+        captureLimit = 0;
         setBusy(true);
+        finishButton.setEnabled(true);
         if (hideFixed.isChecked()) web.evaluateJavascript(HIDE_FIXED_JS, null);
         captureStatus.setText("正在自動向下捲動，讓整頁內容（含延遲載入的圖片）都載入…");
         captureBar.setProgress(0);
@@ -503,12 +519,14 @@ final class WebCapturePanel {
                 // 網頁本身已無法再往下捲（例如內容在內層捲動區），視同到底
                 stuck = (y == prevY) ? stuck + 1 : 0;
                 prevY = y;
-                if (y + view >= total - 2 || stuck >= 4) {
+                if (finishRequested) captureLimit = Math.min(total, y + view);
+                if (finishRequested || y + view >= total - 2 || stuck >= 4) {
                     // 已到底：等待高度不再變化（無限捲動頁面最多 400 次）
                     if (total == lastHeight) stable++;
                     else stable = 0;
                     lastHeight = total;
-                    if (stable >= 2 || guard > 400) {
+                    if (finishRequested || stable >= 2 || guard > 400) {
+                        finishButton.setEnabled(false);
                         if (hideFixed.isChecked()) web.evaluateJavascript(HIDE_FIXED_JS, null);
                         web.scrollTo(0, 0);
                         ui.postDelayed(new Runnable() {
@@ -540,6 +558,7 @@ final class WebCapturePanel {
         }
         pageWidth = web.getWidth();
         int total = pagePx();
+        if (captureLimit > 0) total = Math.min(total, captureLimit);
         if (pageWidth <= 0 || total <= 0) {
             setBusy(false);
             captureStatus.setText("無法取得網頁大小。");
@@ -568,7 +587,7 @@ final class WebCapturePanel {
         setBusy(false);
         captureBar.setProgress(100);
         int n = editor.getCuts().size() - 1;
-        captureStatus.setText("試作完成：整頁 " + total + " px，先切成 " + n + " 張。請到「② 調整分段」確認。");
+        captureStatus.setText((captureLimit > 0 ? "已手動完成：截到 " : "試作完成：整頁 ") + total + " px，先切成 " + n + " 張。請到「② 調整分段」確認。");
         exportStatus.setText("確認每條分界線沒有切到文字後，按下方按鈕輸出。");
         showStep(STEP_SEGMENT);
     }

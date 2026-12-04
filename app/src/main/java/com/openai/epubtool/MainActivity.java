@@ -33,6 +33,7 @@ public class MainActivity extends Activity implements MergePanel.Host {
 
     private MergePanel shotPanel;
     private WebCapturePanel webPanel;
+    private FlipPanel flipPanel;
     private View shotView, webView;
     private Button tabShot, tabWeb;
     private int currentTab = 0;
@@ -46,14 +47,30 @@ public class MainActivity extends Activity implements MergePanel.Host {
         WebView.enableSlowWholeDocumentDraw();
         super.onCreate(savedInstanceState);
         setContentView(buildUi());
-        if (!handleShareIntent(getIntent())) {
+        if (!handleShareIntent(getIntent()) && !handleFlipResult(getIntent())) {
             shotPanel.rescan(null);
         }
     }
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        handleShareIntent(intent);
+        if (!handleShareIntent(intent)) handleFlipResult(intent);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (flipPanel != null) flipPanel.refreshState();
+    }
+
+    /** 自動翻拍完成後回到 App：切到 epub 分頁並只勾選這次翻拍的批次。 */
+    private boolean handleFlipResult(Intent intent) {
+        String folder = intent == null ? null : intent.getStringExtra(FlipService.EXTRA_FOLDER);
+        if (folder == null) return false;
+        intent.removeExtra(FlipService.EXTRA_FOLDER);
+        selectTab(0);
+        shotPanel.rescan(folder);
+        Toast.makeText(this, "已載入這次翻拍的批次，確認後即可建立 PDF", Toast.LENGTH_LONG).show();
+        return true;
     }
 
     /** 從瀏覽器「分享」網址到本工具時，直接開啟網頁長截圖分頁。 */
@@ -81,13 +98,13 @@ public class MainActivity extends Activity implements MergePanel.Host {
         header.setOrientation(LinearLayout.VERTICAL);
         header.setPadding(dp(18), dp(12), dp(18), dp(4));
         header.addView(Ui.text(this, "EPUB 擷取圖片整合工具", 22, Ui.GREEN_DARK, true));
-        header.addView(Ui.text(this, "截圖批次合併 PDF · 網頁長截圖", 13, Ui.MUTED, false));
+        header.addView(Ui.text(this, "EPUB 自動翻拍 · 網頁長截圖 · 批次合併 PDF", 13, Ui.MUTED, false));
         root.addView(header);
 
         LinearLayout tabs = Ui.row(this);
         tabs.setPadding(dp(14), dp(6), dp(14), dp(6));
-        tabShot = Ui.button(this, "截圖合併 PDF", Ui.GREEN);
-        tabWeb = Ui.button(this, "直式網頁長截圖", Ui.SLATE);
+        tabShot = Ui.button(this, "epub翻拍 to pdf", Ui.GREEN);
+        tabWeb = Ui.button(this, "web截圖 to pdf", Ui.SLATE);
         tabShot.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 selectTab(0);
@@ -112,10 +129,12 @@ public class MainActivity extends Activity implements MergePanel.Host {
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(14), dp(8), dp(14), dp(28));
         LinearLayout info = Ui.card(this, Ui.GREEN_SOFT);
-        info.addView(Ui.text(this, "自動偵測相簿中的截圖，依時間分成不同批次，可勾選多批、調整順序後合併成一份 PDF。", 14, Ui.GREEN, true));
-        info.addView(Ui.text(this, "受 Android 安全限制，本工具不會控制其他閱讀器自動翻頁；請先完成截圖，再回到本工具。合併完成並確認 PDF 後，可選擇刪除已合併的截圖。", 13, Ui.MUTED, false));
+        info.addView(Ui.text(this, "在閱讀器上自動左右翻頁並截圖，或使用自己截好的圖；偵測到的不同批次可勾選、排序後合併成一份 PDF。", 14, Ui.GREEN, true));
+        info.addView(Ui.text(this, "合併完成並確認 PDF 後，可選擇刪除已合併的截圖。", 13, Ui.MUTED, false));
         col.addView(info, Ui.margins(this, -1, -2, 0, 0, 0, 14));
-        shotPanel = new MergePanel(this, this, 1000, true);
+        flipPanel = new FlipPanel(this);
+        col.addView(flipPanel.getView(), Ui.margins(this, -1, -2, 0, 0, 0, 14));
+        shotPanel = new MergePanel(this, this, 1000, true, 2);
         col.addView(shotPanel.getView());
         TextView ver = Ui.text(this, "v" + versionName() + " · Android 8.0 以上", 12, Ui.MUTED, false);
         ver.setGravity(android.view.Gravity.CENTER);

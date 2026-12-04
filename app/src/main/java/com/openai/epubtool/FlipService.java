@@ -45,6 +45,8 @@ public class FlipService extends AccessibilityService {
         long intervalMs;
         /** true：只截取目前前景應用程式的視窗（不含狀態列、導覽列、分割畫面的另一個 App） */
         boolean appOnly;
+        /** 截圖檔名開頭（預設 epub） */
+        String prefix = "epub";
         int mode;
         boolean stopOnSame;
     }
@@ -316,7 +318,7 @@ public class FlipService extends AccessibilityService {
         saver.execute(new Runnable() {
             @Override public void run() {
                 try {
-                    MediaRepo.saveWebImage(FlipService.this, shot, f, String.format(Locale.US, "page_%04d.jpg", n));
+                    MediaRepo.saveWebImage(FlipService.this, shot, f, MediaRepo.captureFileName(config.prefix, f, n, "jpg"));
                 } catch (final Exception e) {
                     main.post(new Runnable() {
                         @Override public void run() {

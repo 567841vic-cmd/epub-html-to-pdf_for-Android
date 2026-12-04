@@ -309,6 +309,23 @@ final class MediaRepo {
         return WEB_PREFIX + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
     }
 
+    /** 從資料夾名稱（翻拍_/網頁_ + 時間戳）取出時間戳。 */
+    static String stampOf(String folder) {
+        int i = folder.indexOf('_');
+        return i >= 0 ? folder.substring(i + 1) : folder;
+    }
+
+    /** 使用者設定的檔名開頭：去掉檔名不允許的字元，空白時用預設值。 */
+    static String cleanPrefix(String p, String def) {
+        String s = p == null ? "" : p.trim().replaceAll("[\\\\/:*?\"<>|\\s]+", "_");
+        return s.isEmpty() ? def : s;
+    }
+
+    /** 檔名：開頭_時間戳_序號.副檔名，例如 epub_20261204_173000_0001.jpg */
+    static String captureFileName(String prefix, String folder, int index, String ext) {
+        return String.format(Locale.US, "%s_%s_%04d.%s", prefix, stampOf(folder), index, ext);
+    }
+
     static String newFlipFolderName() {
         return FLIP_PREFIX + new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
     }

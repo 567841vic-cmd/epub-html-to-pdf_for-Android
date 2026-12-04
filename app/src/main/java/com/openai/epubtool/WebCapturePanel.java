@@ -58,7 +58,7 @@ final class WebCapturePanel {
     private final Button[] stepTabs = new Button[3];
     private int step = STEP_BROWSE;
 
-    private EditText urlInput, segInput, segInput2, scrollWaitInput;
+    private EditText urlInput, segInput, segInput2, scrollWaitInput, prefixInput;
     private WebView web;
     private ProgressBar loadBar, captureBar, exportBar;
     private TextView captureStatus, segSummary, exportStatus;
@@ -243,6 +243,15 @@ final class WebCapturePanel {
         waitRow.addView(scrollWaitInput, new LinearLayout.LayoutParams(dp(72), -2));
         waitRow.addView(Ui.text(act, "秒（圖片載入慢就調大）", 13, Ui.MUTED, false));
         ctl.addView(waitRow);
+        LinearLayout pfRow = Ui.row(act);
+        pfRow.addView(Ui.text(act, "截圖檔名開頭", 14, Ui.INK, false));
+        prefixInput = new EditText(act);
+        prefixInput.setSingleLine(true);
+        prefixInput.setText(prefs.getString("web.prefix", "web"));
+        prefixInput.setSelectAllOnFocus(true);
+        pfRow.addView(prefixInput, new LinearLayout.LayoutParams(dp(110), -2));
+        pfRow.addView(Ui.text(act, "_時間戳_序號.png", 13, Ui.MUTED, false));
+        ctl.addView(pfRow);
         hideFixed = new CheckBox(act);
         hideFixed.setText("隱藏固定在畫面上的標題列／浮動按鈕（避免重複出現）");
         hideFixed.setChecked(prefs.getBoolean("hideFixed", true));
@@ -809,6 +818,9 @@ final class WebCapturePanel {
         final List<Integer> cuts = editor.getCuts();
         final int n = cuts.size() - 1;
         final String folder = MediaRepo.newWebFolderName();
+        final String prefix = MediaRepo.cleanPrefix(prefixInput.getText().toString(), "web");
+        prefixInput.setText(prefix);
+        prefs.edit().putString("web.prefix", prefix).apply();
         stopRequested = false;
         setBusy(true);
         exportBar.setProgress(0);
@@ -844,7 +856,7 @@ final class WebCapturePanel {
                     @Override public void run() {
                         Throwable err = null;
                         try {
-                            MediaRepo.saveWebImage(act, bmp, folder, String.format(Locale.US, "web_%03d.png", idx + 1));
+                            MediaRepo.saveWebImage(act, bmp, folder, MediaRepo.captureFileName(prefix, folder, idx + 1, "png"));
                         } catch (Throwable e) {
                             err = e;
                         } finally {

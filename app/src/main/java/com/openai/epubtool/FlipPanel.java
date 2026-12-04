@@ -25,7 +25,7 @@ final class FlipPanel {
     private final Activity act;
     private final SharedPreferences prefs;
     private LinearLayout card;
-    private EditText pagesInput, intervalInput;
+    private EditText pagesInput, intervalInput, prefixInput;
     private RadioGroup modes, scope;
     private CheckBox stopOnSame;
     private TextView state;
@@ -107,6 +107,16 @@ final class FlipPanel {
         stopOnSame.setChecked(prefs.getBoolean("flip.stopOnSame", true));
         card.addView(stopOnSame);
 
+        LinearLayout pr = Ui.row(act);
+        pr.addView(Ui.text(act, "截圖檔名開頭", 14, Ui.INK, false));
+        prefixInput = new EditText(act);
+        prefixInput.setSingleLine(true);
+        prefixInput.setText(prefs.getString("flip.prefix", "epub"));
+        prefixInput.setSelectAllOnFocus(true);
+        pr.addView(prefixInput, new LinearLayout.LayoutParams(dp(110), -2));
+        pr.addView(Ui.text(act, "_時間戳_序號.jpg", 13, Ui.MUTED, false));
+        card.addView(pr);
+
         state = Ui.text(act, "", 13, Ui.INK, true);
         card.addView(state, Ui.margins(act, -1, -2, 0, 4, 0, 4));
         startButton = Ui.button(act, "開始自動翻拍", Ui.GREEN);
@@ -182,9 +192,11 @@ final class FlipPanel {
         c.mode = modes.getCheckedRadioButtonId() - 1000;
         c.stopOnSame = stopOnSame.isChecked();
         c.appOnly = scope.getCheckedRadioButtonId() == 2001;
+        c.prefix = MediaRepo.cleanPrefix(prefixInput.getText().toString(), "epub");
+        prefixInput.setText(c.prefix);
         prefs.edit().putInt("flip.pages", c.pages).putString("flip.interval", String.valueOf(sec))
                 .putInt("flip.mode", c.mode).putBoolean("flip.stopOnSame", c.stopOnSame)
-                .putBoolean("flip.appOnly", c.appOnly).apply();
+                .putBoolean("flip.appOnly", c.appOnly).putString("flip.prefix", c.prefix).apply();
         svc.arm(c);
         Toast.makeText(act, "請開啟閱讀器並翻到起始頁，再按浮動控制列的 ▶ 開始", Toast.LENGTH_LONG).show();
         act.moveTaskToBack(true);

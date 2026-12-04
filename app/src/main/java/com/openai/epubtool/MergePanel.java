@@ -85,6 +85,11 @@ final class MergePanel {
     private CheckBox allAlbums, reverseOrder, useCover, coverNoDup, fitToImage;
     private ImageView coverThumb;
     private CropView cropView;
+    private CheckBox cropCover;
+    private TextView previewPosLabel;
+    private Button prevShot, nextShot;
+    /** 框選預覽目前顯示的是 PDF 第幾頁（0 起算）。 */
+    private int previewPos;
     private Button createButton, cancelButton, shareButton, deleteButton;
     private ProgressBar progress;
 
@@ -242,7 +247,7 @@ final class MergePanel {
         if (screenshotMode) {
             LinearLayout c3 = Ui.card(act, Color.WHITE);
             c3.addView(Ui.stepTitle(act, String.valueOf(n++), "框選要保留的內容"));
-            c3.addView(Ui.text(act, "在第一張內頁上拖曳紅框，裁切範圍會依比例套用到全部內頁（封面不裁切）。", 13, Ui.MUTED, false));
+            c3.addView(Ui.text(act, "在預覽圖上拖曳紅框，裁切範圍會依比例套用到全部頁面。用左右兩側的 ◀ ▶ 切換同批前後截圖，逐張確認紅框位置正確。", 13, Ui.MUTED, false));
             cropView = new CropView(act);
             cropView.setVisibility(View.GONE);
             cropView.setListener(new CropView.Listener() {
@@ -251,7 +256,37 @@ final class MergePanel {
                     updateCropSummary();
                 }
             });
-            c3.addView(cropView, Ui.margins(act, -1, dp(330), 0, 10, 0, 8));
+            LinearLayout pr = Ui.row(act);
+            prevShot = Ui.smallButton(act, "◀", Ui.SLATE);
+            prevShot.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    showPreviewAt(previewPos - 1);
+                }
+            });
+            nextShot = Ui.smallButton(act, "▶", Ui.SLATE);
+            nextShot.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    showPreviewAt(previewPos + 1);
+                }
+            });
+            pr.addView(prevShot, new LinearLayout.LayoutParams(dp(40), dp(96)));
+            LinearLayout.LayoutParams cvp = new LinearLayout.LayoutParams(0, dp(360), 1f);
+            cvp.setMargins(dp(4), 0, dp(4), 0);
+            pr.addView(cropView, cvp);
+            pr.addView(nextShot, new LinearLayout.LayoutParams(dp(40), dp(96)));
+            c3.addView(pr, Ui.margins(act, -1, -2, 0, 10, 0, 4));
+            previewPosLabel = Ui.text(act, "", 13, Ui.MUTED, false);
+            previewPosLabel.setGravity(Gravity.CENTER);
+            c3.addView(previewPosLabel, Ui.margins(act, -1, -2, 0, 0, 0, 6));
+            cropCover = new CheckBox(act);
+            cropCover.setText("封面也套用同樣的裁切");
+            cropCover.setChecked(prefs.getBoolean("cropCover", true));
+            cropCover.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+                    prefs.edit().putBoolean("cropCover", on).apply();
+                }
+            });
+            c3.addView(cropCover);
             cropSummary = Ui.text(act, "尚未載入預覽圖片", 13, Ui.INK, true);
             c3.addView(cropSummary);
             LinearLayout cr2 = Ui.row(act);
@@ -687,7 +722,7 @@ final class MergePanel {
 
     private List<PdfMaker.Page> pages() {
         List<PdfMaker.Page> p = new ArrayList<>();
-        if (useCover.isChecked() && cover != null) p.add(new PdfMaker.Page(cover, false));
+        if (useCover.isChecked() && cover != null) p.add(new PdfMaker.Page(cover, cropCover == null || cropCover.isChecked()));
         for (ImageItem it : bodyItems()) p.add(new PdfMaker.Page(it, true));
         return p;
     }
@@ -705,20 +740,54 @@ final class MergePanel {
         }
         if (!working) createButton.setEnabled(total > 0);
         if (cropView != null) {
-            Uri first = body.isEmpty() ? null : body.get(0).uri;
-            if (first == null) {
+            List<PdfMaker.Page> pg = pages();
+            int pos = -1;
+            if (previewUri != null) {
+                for (int i = 0; i < pg.size(); i++) if (pg.get(i).item.uri.equals(previewUri)) pos = i;
+            }
+            if (pg.isEmpty()) {
                 previewUri = null;
                 cropView.setVisibility(View.GONE);
                 cropSummary.setText("尚未載入預覽圖片");
-            } else if (!first.equals(previewUri)) {
-                previewUri = first;
-                loadPreview(first);
+                updatePreviewNav(0, 0);
+            } else if (pos < 0) {
+                showPreviewAt(0);
+            } else {
+                previewPos = pos;
+                updatePreviewNav(pos, pg.size());
             }
         }
     }
 
+    /** 框選預覽切換到 PDF 第 pos 頁（含封面）。 */
+    private void showPreviewAt(int pos) {
+        List<PdfMaker.Page> pg = pages();
+        if (pg.isEmpty()) return;
+        pos = Math.max(0, Math.min(pg.size() - 1, pos));
+        previewPos = pos;
+        updatePreviewNav(pos, pg.size());
+        Uri u = pg.get(pos).item.uri;
+        if (!u.equals(previewUri)) {
+            previewUri = u;
+            loadPreview(u);
+        }
+    }
+
+    private void updatePreviewNav(int pos, int total) {
+        if (previewPosLabel == null) return;
+        prevShot.setEnabled(total > 0 && pos > 0);
+        nextShot.setEnabled(total > 0 && pos < total - 1);
+        if (total == 0) {
+            previewPosLabel.setText("");
+            return;
+        }
+        PdfMaker.Page p = pages().get(pos);
+        boolean isCover = pos == 0 && useCover.isChecked() && cover != null;
+        previewPosLabel.setText("第 " + (pos + 1) + " / " + total + " 頁" + (isCover ? "（封面）" : "") + "　" + p.item.name);
+    }
+
     private void loadPreview(final Uri uri) {
-        cropSummary.setText("正在載入第一張內頁預覽…");
+        cropSummary.setText("正在載入預覽…");
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
@@ -735,7 +804,7 @@ final class MergePanel {
                 } catch (final Exception e) {
                     act.runOnUiThread(new Runnable() {
                         @Override public void run() {
-                            cropSummary.setText("無法載入第一張圖片：" + Ui.friendly(e));
+                            cropSummary.setText("無法載入這張圖片：" + Ui.friendly(e));
                         }
                     });
                 }

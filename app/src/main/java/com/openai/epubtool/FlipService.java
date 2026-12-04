@@ -20,10 +20,12 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -39,7 +41,10 @@ public class FlipService extends AccessibilityService {
 
     static final class Config {
         int pages;          // 0 = 直到偵測到最後一頁
+        /** 截完一張到下一次截圖的等待時間 */
         long intervalMs;
+        /** true：只截取目前前景應用程式的視窗（不含狀態列、導覽列、分割畫面的另一個 App） */
+        boolean appOnly;
         int mode;
         boolean stopOnSame;
     }
@@ -60,12 +65,22 @@ public class FlipService extends AccessibilityService {
     private int count;
     private long lastHash;
     private int failures;
+    private long lastCaptureAt;
+    private Rect cropRect;
 
     @Override protected void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
         wm = (WindowManager) getSystemService(WINDOW_SERVICE);
         saver = Executors.newSingleThreadExecutor();
+        try {
+            android.accessibilityservice.AccessibilityServiceInfo info = getServiceInfo();
+            if (info != null) {
+                info.flags |= android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+                setServiceInfo(info);
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     @Override public boolean onUnbind(Intent intent) {
@@ -225,6 +240,7 @@ public class FlipService extends AccessibilityService {
             finish("已完成設定的 " + config.pages + " 頁");
             return;
         }
+        cropRect = config.appOnly ? appWindowBounds() : null;
         if (overlay != null) overlay.setVisibility(View.INVISIBLE);
         // 等控制列消失後再截圖，避免控制列出現在截圖中
         main.postDelayed(new Runnable() {
@@ -251,6 +267,16 @@ public class FlipService extends AccessibilityService {
                 if (sw == null) {
                     onFailure(-1);
                     return;
+                }
+                lastCaptureAt = android.os.SystemClock.uptimeMillis();
+                if (cropRect != null) {
+                    Rect r = new Rect(cropRect);
+                    if (r.intersect(0, 0, sw.getWidth(), sw.getHeight()) && r.width() > 10 && r.height() > 10
+                            && (r.width() < sw.getWidth() || r.height() < sw.getHeight())) {
+                        Bitmap c = Bitmap.createBitmap(sw, r.left, r.top, r.width(), r.height());
+                        if (c != sw) sw.recycle();
+                        sw = c;
+                    }
                 }
                 handleShot(sw);
             }
@@ -307,12 +333,47 @@ public class FlipService extends AccessibilityService {
             finish("已完成設定的 " + config.pages + " 頁");
             return;
         }
-        flip();
+        // 截完圖立刻翻頁；下一次截圖時間＝這次截圖時間＋使用者設定的等待時間
+        main.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (running) flip();
+            }
+        }, 100);
+        long next = lastCaptureAt + Math.max(600, config.intervalMs) - 250 - android.os.SystemClock.uptimeMillis();
         main.postDelayed(new Runnable() {
             @Override public void run() {
                 step();
             }
-        }, Math.max(400, config.intervalMs));
+        }, Math.max(150, next));
+    }
+
+    /** 目前前景應用程式視窗在螢幕上的範圍；找不到時回傳 null（改截整個螢幕）。 */
+    private Rect appWindowBounds() {
+        try {
+            List<AccessibilityWindowInfo> ws = getWindows();
+            AccessibilityWindowInfo best = null;
+            long bestArea = -1;
+            Rect r = new Rect();
+            for (AccessibilityWindowInfo w : ws) {
+                if (w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                w.getBoundsInScreen(r);
+                long area = (long) r.width() * r.height();
+                if (w.isActive() || w.isFocused()) {
+                    best = w;
+                    break;
+                }
+                if (area > bestArea) {
+                    bestArea = area;
+                    best = w;
+                }
+            }
+            if (best == null) return null;
+            Rect out = new Rect();
+            best.getBoundsInScreen(out);
+            return out.isEmpty() ? null : out;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /** 中央區域（排除狀態列、導覽列）的簡易雜湊，用來判斷翻頁後畫面是否有變。 */

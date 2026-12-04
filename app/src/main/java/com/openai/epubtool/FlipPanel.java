@@ -26,7 +26,7 @@ final class FlipPanel {
     private final SharedPreferences prefs;
     private LinearLayout card;
     private EditText pagesInput, intervalInput;
-    private RadioGroup modes;
+    private RadioGroup modes, scope;
     private CheckBox stopOnSame;
     private TextView state;
     private Button startButton;
@@ -66,15 +66,29 @@ final class FlipPanel {
         card.addView(r, Ui.margins(act, -1, -2, 0, 8, 0, 0));
 
         LinearLayout r2 = Ui.row(act);
-        r2.addView(Ui.text(act, "每頁間隔", 14, Ui.INK, false));
+        r2.addView(Ui.text(act, "截完圖到下一次截圖等待", 14, Ui.INK, false));
         intervalInput = new EditText(act);
         intervalInput.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
         intervalInput.setGravity(Gravity.CENTER);
         intervalInput.setText(prefs.getString("flip.interval", "1.5"));
         intervalInput.setSelectAllOnFocus(true);
         r2.addView(intervalInput, new LinearLayout.LayoutParams(dp(72), -2));
-        r2.addView(Ui.text(act, "秒（翻頁動畫慢就調大）", 12, Ui.MUTED, false));
+        r2.addView(Ui.text(act, "秒", 14, Ui.INK, false));
         card.addView(r2);
+        card.addView(Ui.text(act, "截完圖會立刻翻頁，等設定的秒數後再截下一張（最少 0.6 秒）。翻頁動畫慢或圖片載入慢就調大。", 12, Ui.MUTED, false));
+
+        card.addView(Ui.text(act, "截圖範圍", 14, Ui.INK, true), Ui.margins(act, -1, -2, 0, 6, 0, 0));
+        scope = new RadioGroup(act);
+        RadioButton sApp = new RadioButton(act);
+        sApp.setId(2001);
+        sApp.setText("單一應用程式畫面（只截閱讀器視窗，不含狀態列、導覽列；分割畫面時只截閱讀器）");
+        RadioButton sScreen = new RadioButton(act);
+        sScreen.setId(2000);
+        sScreen.setText("整個螢幕畫面");
+        scope.addView(sApp);
+        scope.addView(sScreen);
+        scope.check(prefs.getBoolean("flip.appOnly", true) ? 2001 : 2000);
+        card.addView(scope);
 
         card.addView(Ui.text(act, "翻頁方式", 14, Ui.INK, true), Ui.margins(act, -1, -2, 0, 6, 0, 0));
         modes = new RadioGroup(act);
@@ -139,7 +153,7 @@ final class FlipPanel {
                     .setMessage("自動翻頁與截取閱讀器畫面需要使用 Android 無障礙服務。\n\n"
                             + "1. 在接下來的畫面點「已下載的應用程式」→「EPUB 自動翻拍」→ 開啟。\n"
                             + "2. 若顯示「受限制的設定」無法開啟：到 設定 › 應用程式 › EPUB 整合工具，點右上角 ⋮ ›「允許受限制的設定」，再回來開啟。\n\n"
-                            + "本服務只會截取螢幕畫面並送出翻頁手勢，不讀取文字內容，也不上傳任何資料。")
+                            + "本服務只會截取螢幕畫面、讀取前景視窗的位置大小並送出翻頁手勢，不讀取文字內容，也不上傳任何資料。\n\n（若選「單一應用程式畫面」卻仍截到整個螢幕，請把服務關閉後重新開啟一次。）")
                     .setPositiveButton("前往設定", new DialogInterface.OnClickListener() {
                         @Override public void onClick(DialogInterface d, int w) {
                             try {
@@ -164,11 +178,13 @@ final class FlipPanel {
             sec = Double.parseDouble(intervalInput.getText().toString().trim());
         } catch (Exception ignored) {
         }
-        c.intervalMs = Math.max(400, Math.round(sec * 1000));
+        c.intervalMs = Math.max(600, Math.round(sec * 1000));
         c.mode = modes.getCheckedRadioButtonId() - 1000;
         c.stopOnSame = stopOnSame.isChecked();
+        c.appOnly = scope.getCheckedRadioButtonId() == 2001;
         prefs.edit().putInt("flip.pages", c.pages).putString("flip.interval", String.valueOf(sec))
-                .putInt("flip.mode", c.mode).putBoolean("flip.stopOnSame", c.stopOnSame).apply();
+                .putInt("flip.mode", c.mode).putBoolean("flip.stopOnSame", c.stopOnSame)
+                .putBoolean("flip.appOnly", c.appOnly).apply();
         svc.arm(c);
         Toast.makeText(act, "請開啟閱讀器並翻到起始頁，再按浮動控制列的 ▶ 開始", Toast.LENGTH_LONG).show();
         act.moveTaskToBack(true);

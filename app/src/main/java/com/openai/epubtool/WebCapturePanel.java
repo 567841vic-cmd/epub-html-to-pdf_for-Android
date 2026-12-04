@@ -26,6 +26,7 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -57,7 +58,7 @@ final class WebCapturePanel {
     private final Button[] stepTabs = new Button[3];
     private int step = STEP_BROWSE;
 
-    private EditText urlInput, segInput, segInput2;
+    private EditText urlInput, segInput, segInput2, scrollWaitInput;
     private WebView web;
     private ProgressBar loadBar, captureBar, exportBar;
     private TextView captureStatus, segSummary, exportStatus;
@@ -232,6 +233,16 @@ final class WebCapturePanel {
         segRow.addView(a4, Ui.weight(act, 40, 6));
         segRow.addView(screen, Ui.weight(act, 40, 6));
         ctl.addView(segRow);
+        LinearLayout waitRow = Ui.row(act);
+        waitRow.addView(Ui.text(act, "每次往下捲動後等待", 14, Ui.INK, false));
+        scrollWaitInput = new EditText(act);
+        scrollWaitInput.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        scrollWaitInput.setGravity(Gravity.CENTER);
+        scrollWaitInput.setSelectAllOnFocus(true);
+        scrollWaitInput.setText(prefs.getString("scrollWait", "0.6"));
+        waitRow.addView(scrollWaitInput, new LinearLayout.LayoutParams(dp(72), -2));
+        waitRow.addView(Ui.text(act, "秒（圖片載入慢就調大）", 13, Ui.MUTED, false));
+        ctl.addView(waitRow);
         hideFixed = new CheckBox(act);
         hideFixed.setText("隱藏固定在畫面上的標題列／浮動按鈕（避免重複出現）");
         hideFixed.setChecked(prefs.getBoolean("hideFixed", true));
@@ -326,6 +337,13 @@ final class WebCapturePanel {
             }
         }), Ui.weight(act, 40, 4));
         ctl.addView(r1, Ui.margins(act, -1, -2, 0, 4, 0, 0));
+        Button preview = Ui.button(act, "預覽前後截圖・對照分界處", Ui.BLUE);
+        preview.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                openPreview();
+            }
+        });
+        ctl.addView(preview, Ui.margins(act, -1, dp(44), 0, 4, 0, 0));
 
         LinearLayout r2 = Ui.row(act);
         r2.addView(small("新增分界線", Ui.GREEN, new Runnable() {
@@ -493,6 +511,13 @@ final class WebCapturePanel {
         stopRequested = false;
         finishRequested = false;
         captureLimit = 0;
+        double waitSec = 0.6;
+        try {
+            waitSec = Double.parseDouble(scrollWaitInput.getText().toString().trim());
+        } catch (Exception ignored) {
+        }
+        final long scrollWait = Math.max(200, Math.min(30000, Math.round(waitSec * 1000)));
+        prefs.edit().putString("scrollWait", String.valueOf(waitSec)).apply();
         setBusy(true);
         finishButton.setEnabled(true);
         if (hideFixed.isChecked()) web.evaluateJavascript(HIDE_FIXED_JS, null);
@@ -540,7 +565,7 @@ final class WebCapturePanel {
                     web.scrollTo(0, Math.min(total - view, y + Math.round(view * 0.85f)));
                 }
                 guard++;
-                ui.postDelayed(this, 450);
+                ui.postDelayed(this, scrollWait);
             }
         }, 300);
     }
@@ -590,6 +615,171 @@ final class WebCapturePanel {
         captureStatus.setText((captureLimit > 0 ? "已手動完成：截到 " : "試作完成：整頁 ") + total + " px，先切成 " + n + " 張。請到「② 調整分段」確認。");
         exportStatus.setText("確認每條分界線沒有切到文字後，按下方按鈕輸出。");
         showStep(STEP_SEGMENT);
+    }
+
+    // ================================================================ ② 預覽前後截圖
+
+    private boolean previewBoundary = true;
+    private int previewIndex;
+    private ImageView previewImage;
+    private TextView previewTitle;
+    private Button previewModeBtn;
+    private Bitmap previewBitmap;
+
+    /** 以實際解析度預覽：整張截圖，或分界線上下各一段（上一張結尾＋下一張開頭）。 */
+    private void openPreview() {
+        if (busy) return;
+        if (!editor.hasData()) {
+            Toast.makeText(act, "請先在「① 瀏覽與截圖」執行自動分段截圖（試作）。", Toast.LENGTH_LONG).show();
+            return;
+        }
+        List<Integer> cuts = editor.getCuts();
+        int sel = editor.getSelected();
+        if (cuts.size() >= 3 && sel > 0 && sel < cuts.size() - 1) {
+            previewBoundary = true;
+            previewIndex = sel;
+        } else {
+            previewBoundary = cuts.size() >= 3;
+            previewIndex = 1;
+        }
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(12), dp(8), dp(12), 0);
+        previewTitle = Ui.text(act, "", 14, Ui.INK, true);
+        box.addView(previewTitle);
+        ScrollView sv = new ScrollView(act);
+        previewImage = new ImageView(act);
+        previewImage.setAdjustViewBounds(true);
+        previewImage.setScaleType(ImageView.ScaleType.FIT_START);
+        previewImage.setBackgroundColor(Ui.LINE);
+        sv.addView(previewImage, new FrameLayout.LayoutParams(-1, -2));
+        int h = Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.55f);
+        box.addView(sv, new LinearLayout.LayoutParams(-1, h));
+
+        LinearLayout nav = Ui.row(act);
+        nav.addView(small("◀ 前一個", Ui.SLATE, new Runnable() {
+            @Override public void run() {
+                previewIndex--;
+                renderPreview();
+            }
+        }), Ui.weight(act, 40, 0));
+        previewModeBtn = Ui.smallButton(act, "", Ui.GREEN);
+        previewModeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                List<Integer> c = editor.getCuts();
+                if (previewBoundary) {
+                    // 切到「整張」：顯示分界線上方那一張
+                    previewBoundary = false;
+                    previewIndex = Math.max(1, previewIndex);
+                } else if (c.size() >= 3) {
+                    previewBoundary = true;
+                    previewIndex = Math.max(1, Math.min(c.size() - 2, previewIndex));
+                }
+                renderPreview();
+            }
+        });
+        nav.addView(previewModeBtn, Ui.weight(act, 40, 4));
+        nav.addView(small("後一個 ▶", Ui.SLATE, new Runnable() {
+            @Override public void run() {
+                previewIndex++;
+                renderPreview();
+            }
+        }), Ui.weight(act, 40, 4));
+        box.addView(nav, Ui.margins(act, -1, -2, 0, 6, 0, 0));
+
+        LinearLayout adj = Ui.row(act);
+        adj.addView(small("分界線 ▲ 上移 20px", Ui.SLATE, new Runnable() {
+            @Override public void run() {
+                moveBoundary(-20);
+            }
+        }), Ui.weight(act, 40, 0));
+        adj.addView(small("分界線 ▼ 下移 20px", Ui.SLATE, new Runnable() {
+            @Override public void run() {
+                moveBoundary(20);
+            }
+        }), Ui.weight(act, 40, 4));
+        box.addView(adj, Ui.margins(act, -1, -2, 0, 4, 0, 4));
+
+        new AlertDialog.Builder(act)
+                .setView(box)
+                .setPositiveButton("確認完成", null)
+                .setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+                    @Override public void onDismiss(android.content.DialogInterface d) {
+                        previewImage = null;
+                        if (previewBitmap != null) {
+                            previewBitmap.recycle();
+                            previewBitmap = null;
+                        }
+                    }
+                })
+                .show();
+        web.scrollTo(0, 0);
+        previewTitle.setText("正在產生預覽…");
+        ui.postDelayed(new Runnable() {
+            @Override public void run() {
+                renderPreview();
+            }
+        }, 350);
+    }
+
+    private void moveBoundary(int delta) {
+        if (!previewBoundary) {
+            Toast.makeText(act, "請先切換到「分界前後」模式再調整分界線。", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        editor.select(previewIndex);
+        editor.nudge(delta);
+        renderPreview();
+    }
+
+    private void renderPreview() {
+        if (previewImage == null) return;
+        List<Integer> c = editor.getCuts();
+        int n = c.size() - 1;
+        int y0, h, mark = -1;
+        String title;
+        if (previewBoundary) {
+            previewIndex = Math.max(1, Math.min(n - 1, previewIndex));
+            int y = c.get(previewIndex);
+            int span = Math.max(300, Math.round(web.getHeight() * 0.45f));
+            y0 = Math.max(c.get(0), y - span);
+            int y1 = Math.min(c.get(n), y + span);
+            h = y1 - y0;
+            mark = y - y0;
+            title = "分界 " + previewIndex + "／" + (n - 1) + "：上方＝第 " + previewIndex + " 張結尾，下方＝第 " + (previewIndex + 1) + " 張開頭（紅線為切割處，位置 " + y + " px）";
+            previewModeBtn.setText("看整張");
+        } else {
+            previewIndex = Math.max(1, Math.min(n, previewIndex));
+            y0 = c.get(previewIndex - 1);
+            h = c.get(previewIndex) - y0;
+            title = "第 " + previewIndex + "／" + n + " 張（高 " + h + " px）";
+            previewModeBtn.setText("看分界前後");
+        }
+        previewTitle.setText(title);
+        editor.select(previewBoundary ? previewIndex : previewIndex - 1);
+        try {
+            Bitmap b = Bitmap.createBitmap(pageWidth, Math.max(1, h), Bitmap.Config.RGB_565);
+            Canvas cv = new Canvas(b);
+            cv.drawColor(Color.WHITE);
+            cv.save();
+            cv.translate(0, -y0);
+            web.draw(cv);
+            cv.restore();
+            if (mark >= 0) {
+                android.graphics.Paint p = new android.graphics.Paint();
+                p.setColor(Color.rgb(255, 64, 96));
+                p.setStrokeWidth(Math.max(3, pageWidth / 270f));
+                cv.drawLine(0, mark, pageWidth, mark, p);
+                android.graphics.Paint shade = new android.graphics.Paint();
+                shade.setColor(Color.argb(28, 255, 64, 96));
+                cv.drawRect(0, mark, pageWidth, h, shade);
+            }
+            previewImage.setImageBitmap(b);
+            if (previewBitmap != null) previewBitmap.recycle();
+            previewBitmap = b;
+        } catch (Throwable e) {
+            previewTitle.setText("預覽失敗：" + Ui.friendly(e));
+        }
     }
 
     // ================================================================ ② 輸出分段截圖

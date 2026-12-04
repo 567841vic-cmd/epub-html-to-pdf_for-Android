@@ -138,6 +138,18 @@ final class SegmentEditorView extends View {
         return true;
     }
 
+    int getSelected() {
+        return selected;
+    }
+
+    void select(int idx) {
+        if (cuts.isEmpty()) return;
+        selected = Math.max(0, Math.min(cuts.size() - 1, idx));
+        ensureVisible(selected);
+        invalidate();
+        notifyChanged();
+    }
+
     void selectNext(int dir) {
         if (cuts.isEmpty()) return;
         selected = Math.max(0, Math.min(cuts.size() - 1, selected + dir));

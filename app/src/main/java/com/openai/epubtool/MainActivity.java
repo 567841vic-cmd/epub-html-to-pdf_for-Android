@@ -34,8 +34,9 @@ public class MainActivity extends Activity implements MergePanel.Host {
     private MergePanel shotPanel;
     private WebCapturePanel webPanel;
     private FlipPanel flipPanel;
-    private View shotView, webView;
-    private Button tabShot, tabWeb;
+    private PdfSlimPanel slimPanel;
+    private View shotView, webView, slimView;
+    private Button tabShot, tabWeb, tabSlim;
     private int currentTab = 0;
 
     private final List<Runnable> readGranted = new ArrayList<>();
@@ -118,8 +119,19 @@ public class MainActivity extends Activity implements MergePanel.Host {
                 selectTab(1);
             }
         });
+        tabSlim = Ui.button(this, "pdf瘦身", Ui.SLATE);
+        tabSlim.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                selectTab(2);
+            }
+        });
+        for (Button b : new Button[]{tabShot, tabWeb, tabSlim}) {
+            b.setTextSize(13);
+            b.setPadding(dp(4), 0, dp(4), 0);
+        }
         tabs.addView(tabShot, Ui.weight(this, 46, 0));
-        tabs.addView(tabWeb, Ui.weight(this, 46, 8));
+        tabs.addView(tabWeb, Ui.weight(this, 46, 6));
+        tabs.addView(tabSlim, Ui.weight(this, 46, 6));
         root.addView(tabs);
 
         FrameLayout frame = new FrameLayout(this);
@@ -151,6 +163,11 @@ public class MainActivity extends Activity implements MergePanel.Host {
 
         frame.addView(shotView, new FrameLayout.LayoutParams(-1, -1));
         frame.addView(webView, new FrameLayout.LayoutParams(-1, -1));
+
+        // ---- 分頁三：PDF 瘦身
+        slimPanel = new PdfSlimPanel(this, this, 4000);
+        slimView = slimPanel.getView();
+        frame.addView(slimView, new FrameLayout.LayoutParams(-1, -1));
         selectTab(0);
 
         // Android 15 起預設滿版顯示，需自行避開狀態列、導覽列與鍵盤
@@ -181,6 +198,8 @@ public class MainActivity extends Activity implements MergePanel.Host {
         currentTab = t;
         shotView.setVisibility(t == 0 ? View.VISIBLE : View.GONE);
         webView.setVisibility(t == 1 ? View.VISIBLE : View.GONE);
+        slimView.setVisibility(t == 2 ? View.VISIBLE : View.GONE);
+        tabSlim.setBackgroundTintList(ColorStateList.valueOf(t == 2 ? Ui.GREEN : Ui.SLATE));
         tabShot.setBackgroundTintList(ColorStateList.valueOf(t == 0 ? Ui.GREEN : Ui.SLATE));
         tabWeb.setBackgroundTintList(ColorStateList.valueOf(t == 1 ? Ui.GREEN : Ui.SLATE));
     }
@@ -264,12 +283,13 @@ public class MainActivity extends Activity implements MergePanel.Host {
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (shotPanel.onActivityResult(requestCode, resultCode, data)) return;
+        if (slimPanel.onActivityResult(requestCode, resultCode, data)) return;
         webPanel.getMergePanel().onActivityResult(requestCode, resultCode, data);
     }
 
     @Override public void onBackPressed() {
         if (currentTab == 1 && webPanel.onBack()) return;
-        if (shotPanel.isWorking() || webPanel.isWorking()) {
+        if (shotPanel.isWorking() || webPanel.isWorking() || slimPanel.isWorking()) {
             new AlertDialog.Builder(this)
                     .setTitle("PDF 尚在建立")
                     .setMessage("要停止目前工作並離開嗎？")
@@ -278,13 +298,14 @@ public class MainActivity extends Activity implements MergePanel.Host {
                         @Override public void onClick(DialogInterface d, int w) {
                             shotPanel.stop();
                             webPanel.getMergePanel().stop();
+                            slimPanel.stop();
                             finish();
                         }
                     })
                     .show();
             return;
         }
-        if (currentTab == 1) {
+        if (currentTab != 0) {
             selectTab(0);
             return;
         }
@@ -293,6 +314,7 @@ public class MainActivity extends Activity implements MergePanel.Host {
 
     @Override protected void onDestroy() {
         webPanel.destroy();
+        slimPanel.destroy();
         super.onDestroy();
     }
 }

@@ -2,7 +2,14 @@
 
 把 EPUB 閱讀器的截圖、或整頁網頁截圖，合併成一份 PDF 的 Android 小工具。純 Android 框架撰寫、無第三方函式庫，APK 約 50 KB。
 
-下載：[release/EPUB-Tool_Android_v2.6.apk](release/EPUB-Tool_Android_v2.6.apk)（點進去後按右上角「Download raw file」）。舊版 v1.0 保留在 [release/EPUB-Tool_Android_v1.0.apk](release/EPUB-Tool_Android_v1.0.apk)（與 v2.x 簽章不同，兩者無法互相覆蓋安裝）。
+下載：[release/EPUB-Tool_Android_v2.7.apk](release/EPUB-Tool_Android_v2.7.apk)（點進去後按右上角「Download raw file」）。舊版 v1.0 保留在 [release/EPUB-Tool_Android_v1.0.apk](release/EPUB-Tool_Android_v1.0.apk)（與 v2.x 簽章不同，兩者無法互相覆蓋安裝）。
+
+## v2.7 更新（新分頁「pdf瘦身」）
+- 選取手機中的 PDF，選擇瘦身程度：輕度（150 dpi / 品質 85）、中度（110 dpi / 70，預設）、強力（80 dpi / 55）或自訂（dpi 50–200、JPEG 品質 30–95），可勾選轉灰階。
+- 抽樣頁面估算瘦身後檔案大小。
+- 預覽：同一頁可切換「原始 / 瘦身後」比對，可放大、◀▶ 換頁。
+- 確認後另存新檔（預設檔名「原檔名_瘦身.pdf」），不覆蓋原檔；完成後顯示縮減比例並可分享。
+- 注意：瘦身是將每頁重新轉成 JPEG 圖片，輸出 PDF 的文字無法選取或搜尋，連結與書籤也不會保留；原本就是截圖組成的 PDF 最適合。
 
 ## v2.6 更新（修正網頁截圖空白）
 - 原本以「整頁繪製」產生長截圖，X 等網站只會繪製畫面內的內容，導致第一個畫面以外都是空白。

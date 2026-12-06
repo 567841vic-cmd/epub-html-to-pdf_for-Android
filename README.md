@@ -2,7 +2,13 @@
 
 把 EPUB 閱讀器的截圖、或整頁網頁截圖，合併成一份 PDF 的 Android 小工具。純 Android 框架撰寫、無第三方函式庫，APK 約 50 KB。
 
-下載：[release/EPUB-Tool_Android_v2.4.apk](release/EPUB-Tool_Android_v2.4.apk)（點進去後按右上角「Download raw file」）。舊版 v1.0 保留在 [release/EPUB-Tool_Android_v1.0.apk](release/EPUB-Tool_Android_v1.0.apk)（與 v2.x 簽章不同，兩者無法互相覆蓋安裝）。
+下載：[release/EPUB-Tool_Android_v2.5.apk](release/EPUB-Tool_Android_v2.5.apk)（點進去後按右上角「Download raw file」）。舊版 v1.0 保留在 [release/EPUB-Tool_Android_v1.0.apk](release/EPUB-Tool_Android_v1.0.apk)（與 v2.x 簽章不同，兩者無法互相覆蓋安裝）。
+
+## v2.5 更新（web截圖 to pdf：會員文章）
+- **在 App 內登入並保留登入狀態**：網址列旁新增「登入」說明；登入 Cookie（含第三方）會保存，下次開啟仍維持登入。可一鍵「清除所有登入資料」。
+- **以手機版 Chrome 身分瀏覽**：移除 WebView 標記，減少網站擋登入或強迫導向 App 的情況。
+- **自動關閉提示視窗**：自動隱藏「在應用程式中查看此貼文」、登入／註冊、下載 App 等浮動提示與遮罩，並恢復頁面捲動（登入頁與含輸入框的視窗不會被關閉）。
+- **收合設定**：網址列旁「收合／設定」可收起下方設定區，讓瀏覽與登入畫面變大。
 
 ## v2.4 更新
 - **預設不抓手機系統截圖**：epub 分頁預設只偵測本工具自動翻拍的批次，不納入檔名 Screenshot 開頭的手機截圖；需要時勾選「也偵測手機系統截圖（檔名 Screenshot 開頭）」即可。
@@ -42,7 +48,7 @@
 - 權限：相片與影片（偵測截圖批次）、網路（網頁長截圖）。Android 14 以上若只授權「部分相片」，只會偵測到你選的那些。
 
 ## 已知限制
-- 網頁長截圖使用 App 內建的瀏覽器（WebView），不會帶入 Chrome 的登入狀態；需要登入的網頁請在 App 內登入。
+- 網頁長截圖使用 App 內建的瀏覽器（WebView），不會帶入 Chrome 的登入狀態；需要登入的網頁請在 App 內登入一次（之後會保留）。Google 帳號登入可能被 Google 拒絕（不支援內嵌瀏覽器），請改用網站自己的帳號密碼登入。
 - 內容放在「內層捲動區」的網頁（整頁高度固定、只有中間區塊會捲動），只能擷取到可見範圍。
 - 「隱藏固定標題列」會隱藏 `position: fixed` 的元素；若整頁變空白，取消勾選後重新試作。
 - 自動翻拍會截下整個螢幕（含狀態列），可用裁切框框掉；有 DRM 保護（禁止截圖）的閱讀器會截到黑畫面。

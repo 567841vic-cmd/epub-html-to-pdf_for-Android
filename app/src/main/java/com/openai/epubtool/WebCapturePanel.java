@@ -17,7 +17,9 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.webkit.CookieManager;
 import android.webkit.WebChromeClient;
+import android.webkit.WebStorage;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -62,7 +64,9 @@ final class WebCapturePanel {
     private WebView web;
     private ProgressBar loadBar, captureBar, exportBar;
     private TextView captureStatus, segSummary, exportStatus;
-    private CheckBox hideFixed;
+    private CheckBox hideFixed, killPopups;
+    private LinearLayout browseCtl;
+    private Button panelToggle;
     private Button trialButton, stopButton, finishButton, exportButton;
     private SegmentEditorView editor;
 
@@ -173,7 +177,25 @@ final class WebCapturePanel {
                 go();
             }
         });
-        urlRow.addView(goBtn, new LinearLayout.LayoutParams(dp(64), dp(44)));
+        urlRow.addView(goBtn, new LinearLayout.LayoutParams(dp(58), dp(44)));
+        Button loginBtn = Ui.smallButton(act, "登入", Ui.BLUE);
+        loginBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                showLoginHelp();
+            }
+        });
+        LinearLayout.LayoutParams lbp = new LinearLayout.LayoutParams(dp(58), dp(44));
+        lbp.setMargins(dp(4), 0, 0, 0);
+        urlRow.addView(loginBtn, lbp);
+        panelToggle = Ui.smallButton(act, "收合", Ui.SLATE);
+        panelToggle.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                setPanelVisible(browseCtl.getVisibility() != View.VISIBLE);
+            }
+        });
+        LinearLayout.LayoutParams tgp = new LinearLayout.LayoutParams(dp(58), dp(44));
+        tgp.setMargins(dp(4), 0, 0, 0);
+        urlRow.addView(panelToggle, tgp);
         l.addView(urlRow);
 
         loadBar = new ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal);
@@ -189,6 +211,14 @@ final class WebCapturePanel {
         s.setBuiltInZoomControls(false);
         s.setSupportZoom(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        s.setDatabaseEnabled(true);
+        s.setJavaScriptCanOpenWindowsAutomatically(true);
+        // 去掉 WebView 標記，讓網站把本工具當成一般手機版 Chrome（有些網站會擋 WebView 登入）
+        s.setUserAgentString(s.getUserAgentString().replace("; wv)", ")").replaceAll("Version/\\d+(\\.\\d+)* ", ""));
+        // 保留登入狀態：接受（含第三方）Cookie，並寫入磁碟，下次開 App 仍維持登入
+        CookieManager cm = CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        cm.setAcceptThirdPartyCookies(web, true);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 String scheme = request.getUrl().getScheme();
@@ -197,6 +227,8 @@ final class WebCapturePanel {
 
             @Override public void onPageFinished(WebView view, String url) {
                 if (!urlInput.hasFocus()) urlInput.setText(url);
+                CookieManager.getInstance().flush();
+                schedulePopupKiller();
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
@@ -208,6 +240,7 @@ final class WebCapturePanel {
         l.addView(web, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         LinearLayout ctl = new LinearLayout(act);
+        browseCtl = ctl;
         ctl.setOrientation(LinearLayout.VERTICAL);
         ctl.setPadding(dp(12), dp(8), dp(12), dp(10));
         ctl.setBackgroundColor(Color.WHITE);
@@ -252,6 +285,16 @@ final class WebCapturePanel {
         pfRow.addView(prefixInput, new LinearLayout.LayoutParams(dp(110), -2));
         pfRow.addView(Ui.text(act, "_時間戳_序號.png", 13, Ui.MUTED, false));
         ctl.addView(pfRow);
+        killPopups = new CheckBox(act);
+        killPopups.setText("自動關閉「登入／在應用程式中查看」等提示視窗");
+        killPopups.setChecked(prefs.getBoolean("killPopups", true));
+        killPopups.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                prefs.edit().putBoolean("killPopups", on).apply();
+                if (on) web.evaluateJavascript(KILL_POPUPS_JS, null);
+            }
+        });
+        ctl.addView(killPopups);
         hideFixed = new CheckBox(act);
         hideFixed.setText("隱藏固定在畫面上的標題列／浮動按鈕（避免重複出現）");
         hideFixed.setChecked(prefs.getBoolean("hideFixed", true));
@@ -529,6 +572,7 @@ final class WebCapturePanel {
         prefs.edit().putString("scrollWait", String.valueOf(waitSec)).apply();
         setBusy(true);
         finishButton.setEnabled(true);
+        if (killPopups.isChecked()) web.evaluateJavascript(KILL_POPUPS_JS, null);
         if (hideFixed.isChecked()) web.evaluateJavascript(HIDE_FIXED_JS, null);
         captureStatus.setText("正在自動向下捲動，讓整頁內容（含延遲載入的圖片）都載入…");
         captureBar.setProgress(0);
@@ -545,6 +589,7 @@ final class WebCapturePanel {
                     trialStopped();
                     return;
                 }
+                if (killPopups.isChecked()) web.evaluateJavascript(KILL_POPUPS_JS, null);
                 int total = pagePx();
                 int view = web.getHeight();
                 int y = web.getScrollY();
@@ -905,10 +950,76 @@ final class WebCapturePanel {
         }
     }
 
+    // ================================================================ 登入與提示視窗
+
+    private void setPanelVisible(boolean v) {
+        browseCtl.setVisibility(v ? View.VISIBLE : View.GONE);
+        panelToggle.setText(v ? "收合" : "設定");
+    }
+
+    private void showLoginHelp() {
+        new AlertDialog.Builder(act)
+                .setTitle("登入會員後再截圖")
+                .setMessage("需要會員登入才能看的文章，請直接在上方的瀏覽畫面中登入該網站（例如在 X 點「登入」），登入後再開啟文章並截圖。\n\n"
+                        + "• 登入狀態會保存在本 App 中，下次開啟仍維持登入，不需每次重登。\n"
+                        + "• 本工具內建瀏覽器與 Chrome 的登入狀態是分開的，需要在這裡另外登入一次。\n"
+                        + "• 按「收合」可把下方設定收起來，讓登入畫面變大。\n"
+                        + "• 若網站仍跳出「在應用程式中查看」等提示，勾選「自動關閉提示視窗」或按提示視窗的 ✕。")
+                .setPositiveButton("收合設定，開始登入", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        setPanelVisible(false);
+                    }
+                })
+                .setNeutralButton("清除所有登入資料", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        CookieManager.getInstance().removeAllCookies(null);
+                        CookieManager.getInstance().flush();
+                        WebStorage.getInstance().deleteAllData();
+                        web.clearCache(true);
+                        Toast.makeText(act, "已清除本 App 內所有網站的登入資料", Toast.LENGTH_LONG).show();
+                        web.reload();
+                    }
+                })
+                .setNegativeButton("關閉", null)
+                .show();
+    }
+
+    /** 網頁載入後幾秒內多執行幾次，因為登入提示常常延遲才跳出。 */
+    private void schedulePopupKiller() {
+        if (killPopups == null || !killPopups.isChecked()) return;
+        long[] delays = {300, 1500, 3500, 7000};
+        for (long d : delays) {
+            ui.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (killPopups.isChecked()) web.evaluateJavascript(KILL_POPUPS_JS, null);
+                }
+            }, d);
+        }
+    }
+
+    void onPause() {
+        CookieManager.getInstance().flush();
+    }
+
     void destroy() {
+        CookieManager.getInstance().flush();
         saver.shutdown();
         web.destroy();
     }
+
+    /**
+     * 關閉常見的「登入／註冊／在應用程式中查看／下載 App」提示：
+     * 對話框（role=dialog、aria-modal）、X 的底部提示與遮罩，以及含這類字樣的浮動元素；並恢復頁面捲動。
+     */
+    private static final String KILL_POPUPS_JS =
+            "(function(){try{" +
+            "if(/(login|signin|sign_in|signup|flow|auth|oauth|account|member)/i.test(location.href))return 0;" +
+            "var kw=/(在應用程式中查看|在 App 中查看|使用應用程式|開啟應用程式|下載.{0,4}App|登入|註冊|Log in|Sign up|Sign in|Open app|Open in app|View in app|Get the app|Use the app|Continue in app|Not now)/i;" +
+            "var sel='[role=dialog],[aria-modal=true],[data-testid=sheetDialog],[data-testid=mask],[data-testid=BottomBar],#credential_picker_container,#credential_picker_iframe';" +
+            "var n=0;document.querySelectorAll(sel).forEach(function(e){var t=(e.innerText||'');if(e.querySelector('input[type=password],input[type=email],input[type=text],input[autocomplete]'))return;if(e.matches('[data-testid=mask],#credential_picker_container,#credential_picker_iframe')||kw.test(t)||t.length<400){var host=e;for(var k=0;k<6&&host.parentElement&&host.parentElement!==document.body;k++){var ps=getComputedStyle(host.parentElement).position;if(ps==='fixed'){host=host.parentElement;}else break;}host.style.setProperty('display','none','important');n++;}});" +
+            "var all=document.querySelectorAll('body *');for(var i=0;i<all.length;i++){var e=all[i];var cs=getComputedStyle(e);if((cs.position==='fixed'||cs.position==='sticky')&&!e.querySelector('input')&&kw.test((e.innerText||'').slice(0,300))&&(e.innerText||'').length<600){e.style.setProperty('display','none','important');n++;}}" +
+            "[document.documentElement,document.body].forEach(function(e){if(!e)return;e.style.setProperty('overflow','auto','important');e.style.setProperty('position','static','important');});" +
+            "return n;}catch(x){return -1;}})();";
 
     /** 把 position:fixed / sticky 的元素改成一般排版，避免每張截圖都出現同一個標題列。 */
     private static final String HIDE_FIXED_JS =

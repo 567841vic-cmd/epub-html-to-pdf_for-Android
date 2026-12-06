@@ -57,6 +57,11 @@ public class MainActivity extends Activity implements MergePanel.Host {
         if (!handleShareIntent(intent)) handleFlipResult(intent);
     }
 
+    @Override protected void onPause() {
+        super.onPause();
+        if (webPanel != null) webPanel.onPause();
+    }
+
     @Override protected void onResume() {
         super.onResume();
         if (flipPanel != null) flipPanel.refreshState();

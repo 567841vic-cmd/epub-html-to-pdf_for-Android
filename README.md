@@ -2,7 +2,11 @@
 
 把 EPUB 閱讀器的截圖、或整頁網頁截圖，合併成一份 PDF 的 Android 小工具。純 Android 框架撰寫、無第三方函式庫，APK 約 50 KB。
 
-下載：[release/EPUB-Tool_Android_v2.5.apk](release/EPUB-Tool_Android_v2.5.apk)（點進去後按右上角「Download raw file」）。舊版 v1.0 保留在 [release/EPUB-Tool_Android_v1.0.apk](release/EPUB-Tool_Android_v1.0.apk)（與 v2.x 簽章不同，兩者無法互相覆蓋安裝）。
+下載：[release/EPUB-Tool_Android_v2.6.apk](release/EPUB-Tool_Android_v2.6.apk)（點進去後按右上角「Download raw file」）。舊版 v1.0 保留在 [release/EPUB-Tool_Android_v1.0.apk](release/EPUB-Tool_Android_v1.0.apk)（與 v2.x 簽章不同，兩者無法互相覆蓋安裝）。
+
+## v2.6 更新（修正網頁截圖空白）
+- 原本以「整頁繪製」產生長截圖，X 等網站只會繪製畫面內的內容，導致第一個畫面以外都是空白。
+- 改為**逐畫面截圖再拼接**：自動往下捲動時，每捲一個畫面就截下螢幕上實際看到的內容，記錄位置後拼成整頁；分段預覽與輸出都使用拼接結果。
 
 ## v2.5 更新（web截圖 to pdf：會員文章）
 - **在 App 內登入並保留登入狀態**：網址列旁新增「登入」說明；登入 Cookie（含第三方）會保存，下次開啟仍維持登入。可一鍵「清除所有登入資料」。

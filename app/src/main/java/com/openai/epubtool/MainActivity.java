@@ -43,8 +43,6 @@ public class MainActivity extends Activity implements MergePanel.Host {
     private final List<Runnable> writeGranted = new ArrayList<>();
 
     @Override protected void onCreate(Bundle savedInstanceState) {
-        // 必須在建立任何 WebView 之前呼叫，才能把整頁（不只可見範圍）畫進截圖
-        WebView.enableSlowWholeDocumentDraw();
         super.onCreate(savedInstanceState);
         setContentView(buildUi());
         if (!handleShareIntent(getIntent()) && !handleFlipResult(getIntent())) {

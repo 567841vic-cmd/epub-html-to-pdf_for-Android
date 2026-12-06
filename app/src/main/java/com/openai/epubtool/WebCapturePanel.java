@@ -553,6 +553,9 @@ final class WebCapturePanel {
         exportButton.setEnabled(!b);
     }
 
+    private TileStore tiles;
+    private long scrollWait = 800;
+
     private void startTrial() {
         if (busy) return;
         if (web.getUrl() == null || web.getContentHeight() == 0) {
@@ -563,112 +566,220 @@ final class WebCapturePanel {
         stopRequested = false;
         finishRequested = false;
         captureLimit = 0;
-        double waitSec = 0.6;
+        double waitSec = 0.8;
         try {
             waitSec = Double.parseDouble(scrollWaitInput.getText().toString().trim());
         } catch (Exception ignored) {
         }
-        final long scrollWait = Math.max(200, Math.min(30000, Math.round(waitSec * 1000)));
+        scrollWait = Math.max(300, Math.min(30000, Math.round(waitSec * 1000)));
         prefs.edit().putString("scrollWait", String.valueOf(waitSec)).apply();
         setBusy(true);
         finishButton.setEnabled(true);
-        if (killPopups.isChecked()) web.evaluateJavascript(KILL_POPUPS_JS, null);
-        if (hideFixed.isChecked()) web.evaluateJavascript(HIDE_FIXED_JS, null);
-        captureStatus.setText("正在自動向下捲動，讓整頁內容（含延遲載入的圖片）都載入…");
+        if (tiles == null) tiles = new TileStore(act);
+        pageWidth = web.getWidth();
+        tiles.reset(pageWidth);
+        web.setVerticalScrollBarEnabled(false);
+        injectCleanup();
+        captureStatus.setText("正在一個畫面一個畫面往下截圖…");
         captureBar.setProgress(0);
         web.scrollTo(0, 0);
+        final int[] state = new int[4]; // lastTotal, stable, stuck, guard
+        state[0] = -1;
         ui.postDelayed(new Runnable() {
-            int lastHeight = -1;
-            int stable = 0;
-            int guard = 0;
-            int prevY = -1;
-            int stuck = 0;
-
             @Override public void run() {
                 if (stopRequested) {
                     trialStopped();
                     return;
                 }
-                if (killPopups.isChecked()) web.evaluateJavascript(KILL_POPUPS_JS, null);
-                int total = pagePx();
-                int view = web.getHeight();
-                int y = web.getScrollY();
-                captureBar.setProgress(total <= view ? 100 : Math.min(99, Math.round(100f * (y + view) / total)));
-                captureStatus.setText("自動向下捲動中… " + (y + view) + " / " + total + " px");
-                // 網頁本身已無法再往下捲（例如內容在內層捲動區），視同到底
-                stuck = (y == prevY) ? stuck + 1 : 0;
-                prevY = y;
-                if (finishRequested) captureLimit = Math.min(total, y + view);
-                if (finishRequested || y + view >= total - 2 || stuck >= 4) {
-                    // 已到底：等待高度不再變化（無限捲動頁面最多 400 次）
-                    if (total == lastHeight) stable++;
-                    else stable = 0;
-                    lastHeight = total;
-                    if (finishRequested || stable >= 2 || guard > 400) {
-                        finishButton.setEnabled(false);
-                        if (hideFixed.isChecked()) web.evaluateJavascript(HIDE_FIXED_JS, null);
-                        web.scrollTo(0, 0);
-                        ui.postDelayed(new Runnable() {
-                            @Override public void run() {
-                                buildOverview();
-                            }
-                        }, 700);
-                        return;
+                final Runnable tick = this;
+                final int y = web.getScrollY();
+                grabViewport(new BitmapCallback() {
+                    @Override public void onBitmap(final Bitmap b) {
+                        if (b != null) {
+                            saver.execute(new Runnable() {
+                                @Override public void run() {
+                                    try {
+                                        tiles.add(b, y);
+                                    } catch (Exception ignored) {
+                                    } finally {
+                                        b.recycle();
+                                    }
+                                }
+                            });
+                        }
+                        afterCapture(tick, y, state);
                     }
-                } else {
-                    web.scrollTo(0, Math.min(total - view, y + Math.round(view * 0.85f)));
-                }
-                guard++;
-                ui.postDelayed(this, scrollWait);
+                });
             }
-        }, 300);
+        }, 500 + scrollWait);
+    }
+
+    private void afterCapture(Runnable tick, int y, int[] state) {
+        if (stopRequested) {
+            trialStopped();
+            return;
+        }
+        int total = pagePx();
+        int view = web.getHeight();
+        captureBar.setProgress(total <= view ? 100 : Math.min(99, Math.round(100f * (y + view) / total)));
+        captureStatus.setText("已截到 " + (y + view) + " / " + total + " px（可隨時按「截圖完成」）");
+        if (finishRequested) {
+            captureLimit = y + view;
+            finishTrial();
+            return;
+        }
+        state[3]++;
+        if (y + view >= total - 2 || state[3] > 600) {
+            // 已到底：等網頁高度穩定（延遲載入的內容）再結束
+            state[1] = (total == state[0]) ? state[1] + 1 : 0;
+            state[0] = total;
+            if (state[1] >= 1 || state[3] > 600) {
+                finishTrial();
+                return;
+            }
+            ui.postDelayed(tick, scrollWait);
+            return;
+        }
+        int target = Math.min(total - view, y + view);
+        web.scrollTo(0, target);
+        if (web.getScrollY() == y) {
+            // 網頁本身捲不動（內容在內層捲動區），視同到底
+            if (++state[2] >= 3) {
+                finishTrial();
+                return;
+            }
+        } else {
+            state[2] = 0;
+        }
+        injectCleanup();
+        ui.postDelayed(tick, scrollWait);
+    }
+
+    private void injectCleanup() {
+        if (killPopups.isChecked()) web.evaluateJavascript(KILL_POPUPS_JS, null);
+        if (hideFixed.isChecked()) web.evaluateJavascript(HIDE_FIXED_JS, null);
+    }
+
+    interface BitmapCallback {
+        void onBitmap(Bitmap b);
+    }
+
+    /** 以 PixelCopy 擷取螢幕上 WebView 的實際畫面（包含 GPU 繪製的內容）。 */
+    private void grabViewport(final BitmapCallback cb) {
+        int w = web.getWidth(), h = web.getHeight();
+        if (w <= 0 || h <= 0) {
+            cb.onBitmap(null);
+            return;
+        }
+        int[] loc = new int[2];
+        web.getLocationInWindow(loc);
+        final Bitmap b;
+        try {
+            b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        } catch (Throwable e) {
+            cb.onBitmap(null);
+            return;
+        }
+        try {
+            android.view.PixelCopy.request(act.getWindow(), new android.graphics.Rect(loc[0], loc[1], loc[0] + w, loc[1] + h), b,
+                    new android.view.PixelCopy.OnPixelCopyFinishedListener() {
+                        @Override public void onPixelCopyFinished(int result) {
+                            if (result == android.view.PixelCopy.SUCCESS) {
+                                cb.onBitmap(b);
+                            } else {
+                                // 退回舊方法：直接繪製目前可見範圍
+                                try {
+                                    Canvas c = new Canvas(b);
+                                    c.drawColor(Color.WHITE);
+                                    c.translate(-web.getScrollX(), -web.getScrollY());
+                                    web.draw(c);
+                                    cb.onBitmap(b);
+                                } catch (Throwable e) {
+                                    b.recycle();
+                                    cb.onBitmap(null);
+                                }
+                            }
+                        }
+                    }, ui);
+        } catch (Throwable e) {
+            b.recycle();
+            cb.onBitmap(null);
+        }
+    }
+
+    private void finishTrial() {
+        finishButton.setEnabled(false);
+        captureStatus.setText("正在拼接整頁預覽…");
+        final int limit = captureLimit;
+        saver.execute(new Runnable() {
+            @Override public void run() {
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        buildOverview(limit);
+                    }
+                });
+            }
+        });
     }
 
     private void trialStopped() {
+        web.setVerticalScrollBarEnabled(true);
         setBusy(false);
         captureStatus.setText("已停止。");
         captureBar.setProgress(0);
     }
 
-    private void buildOverview() {
+    private void buildOverview(final int limit) {
         if (stopRequested) {
             trialStopped();
             return;
         }
-        pageWidth = web.getWidth();
-        int total = pagePx();
-        if (captureLimit > 0) total = Math.min(total, captureLimit);
+        web.setVerticalScrollBarEnabled(true);
+        int covered = tiles.coveredHeight();
+        final int total = limit > 0 ? Math.min(covered, limit) : covered;
         if (pageWidth <= 0 || total <= 0) {
             setBusy(false);
-            captureStatus.setText("無法取得網頁大小。");
+            captureStatus.setText("沒有截到任何畫面，請確認網頁已載入後再試。");
             return;
         }
-        captureStatus.setText("正在產生整頁預覽…");
-        float s = Math.min(1f, 720f / pageWidth);
-        if (total * s > 14000f) s = 14000f / total;
-        try {
-            if (overview != null) overview.recycle();
-            overview = Bitmap.createBitmap(Math.max(1, Math.round(pageWidth * s)), Math.max(1, Math.round(total * s)), Bitmap.Config.RGB_565);
-            Canvas c = new Canvas(overview);
-            c.drawColor(Color.WHITE);
-            c.scale(s, s);
-            web.draw(c);
-        } catch (Throwable e) {
-            setBusy(false);
-            captureStatus.setText("產生預覽失敗：" + Ui.friendly(e));
-            return;
-        }
-        int seg = parseInt(segInput, 0);
-        if (seg <= 0) seg = web.getHeight();
-        prefs.edit().putInt("segHeight", parseInt(segInput, 0)).apply();
-        segInput2.setText(String.valueOf(seg));
-        editor.setData(overview, s, total, evenCuts(0, total, seg));
-        setBusy(false);
-        captureBar.setProgress(100);
-        int n = editor.getCuts().size() - 1;
-        captureStatus.setText((captureLimit > 0 ? "已手動完成：截到 " : "試作完成：整頁 ") + total + " px，先切成 " + n + " 張。請到「② 調整分段」確認。");
-        exportStatus.setText("確認每條分界線沒有切到文字後，按下方按鈕輸出。");
-        showStep(STEP_SEGMENT);
+        float sc = Math.min(1f, 720f / pageWidth);
+        if (total * sc > 14000f) sc = 14000f / total;
+        final float s = sc;
+        saver.execute(new Runnable() {
+            @Override public void run() {
+                Bitmap ov = null;
+                Throwable err = null;
+                try {
+                    ov = tiles.compose(0, total, s, Bitmap.Config.RGB_565);
+                } catch (Throwable e) {
+                    err = e;
+                }
+                final Bitmap fov = ov;
+                final Throwable fe = err;
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (fe != null || fov == null) {
+                            setBusy(false);
+                            captureStatus.setText("產生預覽失敗：" + (fe == null ? "" : Ui.friendly(fe)));
+                            return;
+                        }
+                        if (overview != null) overview.recycle();
+                        overview = fov;
+                        int seg = parseInt(segInput, 0);
+                        if (seg <= 0) seg = web.getHeight();
+                        prefs.edit().putInt("segHeight", parseInt(segInput, 0)).apply();
+                        segInput2.setText(String.valueOf(seg));
+                        editor.setData(overview, s, total, evenCuts(0, total, seg));
+                        setBusy(false);
+                        captureBar.setProgress(100);
+                        int n = editor.getCuts().size() - 1;
+                        captureStatus.setText((limit > 0 ? "已手動完成：截到 " : "試作完成：整頁 ") + total + " px，先切成 " + n + " 張。請到「② 調整分段」確認。");
+                        exportStatus.setText("確認每條分界線沒有切到文字後，按下方按鈕輸出。");
+                        showStep(STEP_SEGMENT);
+                    }
+                });
+            }
+        });
     }
 
     // ================================================================ ② 預覽前後截圖
@@ -767,7 +878,6 @@ final class WebCapturePanel {
                     }
                 })
                 .show();
-        web.scrollTo(0, 0);
         previewTitle.setText("正在產生預覽…");
         ui.postDelayed(new Runnable() {
             @Override public void run() {
@@ -812,13 +922,8 @@ final class WebCapturePanel {
         previewTitle.setText(title);
         editor.select(previewBoundary ? previewIndex : previewIndex - 1);
         try {
-            Bitmap b = Bitmap.createBitmap(pageWidth, Math.max(1, h), Bitmap.Config.RGB_565);
+            Bitmap b = tiles.compose(y0, Math.max(1, h), 1f, Bitmap.Config.ARGB_8888);
             Canvas cv = new Canvas(b);
-            cv.drawColor(Color.WHITE);
-            cv.save();
-            cv.translate(0, -y0);
-            web.draw(cv);
-            cv.restore();
             if (mark >= 0) {
                 android.graphics.Paint p = new android.graphics.Paint();
                 p.setColor(Color.rgb(255, 64, 96));
@@ -844,12 +949,6 @@ final class WebCapturePanel {
             Toast.makeText(act, "請先在「① 瀏覽與截圖」執行自動分段截圖（試作）。", Toast.LENGTH_LONG).show();
             return;
         }
-        if (web.getWidth() != pageWidth) {
-            new AlertDialog.Builder(act).setTitle("畫面大小已改變")
-                    .setMessage("試作後螢幕方向或視窗大小有變動，請回到「① 瀏覽與截圖」重新試作一次。")
-                    .setPositiveButton("確定", null).show();
-            return;
-        }
         Runnable go = new Runnable() {
             @Override public void run() {
                 doExport();
@@ -870,7 +969,6 @@ final class WebCapturePanel {
         setBusy(true);
         exportBar.setProgress(0);
         exportStatus.setText("正在輸出分段截圖…");
-        web.scrollTo(0, 0);
         ui.postDelayed(new Runnable() {
             int i = 0;
 
@@ -884,28 +982,19 @@ final class WebCapturePanel {
                     return;
                 }
                 final int idx = i;
-                int y0 = cuts.get(i), h = cuts.get(i + 1) - y0;
-                final Bitmap bmp;
-                try {
-                    bmp = Bitmap.createBitmap(pageWidth, h, Bitmap.Config.ARGB_8888);
-                    Canvas c = new Canvas(bmp);
-                    c.drawColor(Color.WHITE);
-                    c.translate(0, -y0);
-                    web.draw(c);
-                } catch (Throwable e) {
-                    exportDone(folder, i, true, e);
-                    return;
-                }
+                final int y0 = cuts.get(i), h = cuts.get(i + 1) - y0;
                 final Runnable self = this;
                 saver.execute(new Runnable() {
                     @Override public void run() {
                         Throwable err = null;
+                        Bitmap bmp = null;
                         try {
+                            bmp = tiles.compose(y0, h, 1f, Bitmap.Config.ARGB_8888);
                             MediaRepo.saveWebImage(act, bmp, folder, MediaRepo.captureFileName(prefix, folder, idx + 1, "png"));
                         } catch (Throwable e) {
                             err = e;
                         } finally {
-                            bmp.recycle();
+                            if (bmp != null) bmp.recycle();
                         }
                         final Throwable fe = err;
                         ui.post(new Runnable() {
